@@ -32,12 +32,13 @@ export const SYSTEM_DEFAULTS = {
     tgToken: "",
     tgChatId: "",
     tgAdminId: "",
+    tgWebhookSecret: "",
     cfAccountId: "",
     cfApiToken: "",
     cfWorkerName: "",
     isPaused: false,
     silentAlerts: false,
-    githubRepo: "itsyebekhe/nahan",
+    githubRepo: "deadshotyt8/nahan",
     nameStrategy: "default",
     namePrefix: "Core",
     tgBotLang: "fa",
@@ -61,7 +62,7 @@ export const SYSTEM_DEFAULTS = {
         { name: "📅 {expiry}", enabled: true },
     ],
     maintenanceMode: false,
-    allowRemoteDeploy: true,
+    allowRemoteDeploy: false,
     autoPruneRelays: true,
 };
 

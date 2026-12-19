@@ -7,6 +7,7 @@ import { fetchT } from "../config.js";
 export const ipGeoCache = new Map();
 
 export async function preloadIpFlags(cleanIpsList, proxyIpsList) {
+    return; // External GeoIP lookup disabled for privacy.
     const uniqueIps = new Set([...cleanIpsList, ...proxyIpsList]);
     const uncached = Array.from(uniqueIps).filter((ip) => ip && !ipGeoCache.has(ip));
     for (let i = 0; i < uncached.length; i += 100) {
@@ -61,6 +62,7 @@ export function getEmojiFlag(ip) {
 }
 
 export async function fetchIpGeoData(ip) {
+    return null; // External GeoIP lookup disabled for privacy.
     if (!ip) return null;
     const clean = ip.split(":")[0].replace(/[\[\]]/g, "").split("#")[0].trim();
     try {

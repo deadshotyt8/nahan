@@ -51,9 +51,30 @@ export function authClear(ip) {
     } catch (e) {}
 }
 
+export function constantTimeEqual(a, b) {
+    const aa = new TextEncoder().encode(String(a || ""));
+    const bb = new TextEncoder().encode(String(b || ""));
+    let diff = aa.length ^ bb.length;
+    const len = Math.max(aa.length, bb.length);
+    for (let i = 0; i < len; i++) diff |= (aa[i % Math.max(1, aa.length)] || 0) ^ (bb[i % Math.max(1, bb.length)] || 0);
+    return diff === 0 && aa.length > 0;
+}
+
+export function isMasterKey(key) {
+    return constantTimeEqual(key, state.sysConfig.masterKey);
+}
+
 export function isPanelApiKey(key) {
     if (!key || !state.sysConfig.panelApiKeys || !Array.isArray(state.sysConfig.panelApiKeys)) return false;
-    return state.sysConfig.panelApiKeys.some((k) => k.key === key);
+    return state.sysConfig.panelApiKeys.some((k) => constantTimeEqual(k.key, key));
+}
+
+export function requireMaster(request, data = null) {
+    const ip = request?.headers?.get("cf-connecting-ip") || "Unknown";
+    if (authBlocked(ip)) return false;
+    const ok = isMasterKey(extractAuthKey(request, data));
+    if (!ok) authFail(ip); else authClear(ip);
+    return ok;
 }
 
 export function extractAuthKey(request, data) {
@@ -69,7 +90,7 @@ export function isAuthorized(request, data) {
         const ip = request?.headers?.get("cf-connecting-ip") || "Unknown";
         if (authBlocked(ip)) return false;
         const key = extractAuthKey(request, data);
-        const ok = key === state.sysConfig.masterKey || isPanelApiKey(key);
+        const ok = isMasterKey(key) || isPanelApiKey(key);
         if (!ok) authFail(ip);
         return ok;
     } catch (e) {
@@ -85,7 +106,7 @@ export async function handleAuth(request, hostName, ctx, env) {
             return new Response(JSON.stringify({ success: false, error: "Too many attempts" }), { status: 429 });
         }
         const loginKey = extractAuthKey(request, data);
-        if (loginKey === state.sysConfig.masterKey || isPanelApiKey(loginKey)) {
+        if (isMasterKey(loginKey) || isPanelApiKey(loginKey)) {
             authClear(ip);
             ctx?.waitUntil(logActivity(env, "Auth Success", `Successful login from ${ip}`));
             let usageData = {};
@@ -117,7 +138,7 @@ export async function handleAuth(request, hostName, ctx, env) {
                     profiles: getAllProfiles().map((p) => ({
                         name: p.name,
                         id: p.id,
-                        sync: `https://${hostName}/${state.sysConfig.apiRoute}${p.name === "Default" ? "" : "?sub=" + encodeURIComponent(p.name)}`,
+                        sync: `https://${hostName}/${state.sysConfig.apiRoute}?sub=${encodeURIComponent(p.id)}`,
                     })),
                 }),
                 { status: 200, headers: { "Content-Type": "application/json" } },
@@ -139,11 +160,7 @@ export async function handleConfigSync(request, env, ctx) {
         if (authBlocked(syncGateIp)) {
             return new Response(JSON.stringify({ success: false, error: "Too many attempts" }), { status: 429 });
         }
-        const isAuthSync =
-            data.key === state.sysConfig.masterKey ||
-            (data.oldKey && data.oldKey === state.sysConfig.masterKey) ||
-            isPanelApiKey(data.key) ||
-            isPanelApiKey(data.oldKey);
+        const isAuthSync = isMasterKey(data.key) || (data.oldKey && isMasterKey(data.oldKey));
         if (!isAuthSync) {
             authFail(syncGateIp);
             return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
@@ -151,7 +168,22 @@ export async function handleConfigSync(request, env, ctx) {
         authClear(syncGateIp);
 
         if (data.config) {
-            state.sysConfig = { ...state.sysConfig, ...data.config };
+            const nextConfig = { ...data.config };
+            for (const field of ["masterKey", "panelApiKeys", "cfApiToken", "cfAccountId", "cfWorkerName", "tgToken", "tgChatId", "tgAdminId", "tgWebhookSecret", "syncApiKey"]) {
+                if (nextConfig[field] === "[PROTECTED]") delete nextConfig[field];
+            }
+            if (nextConfig.masterKey !== undefined && String(nextConfig.masterKey).length < 12) {
+                return new Response(JSON.stringify({ success: false, error: "Master key must be at least 12 characters" }), { status: 400 });
+            }
+            if (nextConfig.apiRoute !== undefined && !/^[A-Za-z0-9_-]{8,64}$/.test(String(nextConfig.apiRoute))) {
+                return new Response(JSON.stringify({ success: false, error: "API route must be 8-64 letters, numbers, dashes or underscores" }), { status: 400 });
+            }
+            if (nextConfig.deviceId && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(String(nextConfig.deviceId))) {
+                return new Response(JSON.stringify({ success: false, error: "Device ID must be a UUID" }), { status: 400 });
+            }
+            nextConfig.githubRepo = "deadshotyt8/nahan";
+            nextConfig.allowRemoteDeploy = false;
+            state.sysConfig = { ...state.sysConfig, ...nextConfig };
             await cachedD1Put(env, "sys_config", JSON.stringify(state.sysConfig));
             ctx?.waitUntil(logActivity(env, "Config Synced", "System configuration synced via API"));
         }
@@ -175,7 +207,7 @@ export async function handleUsersApi(request, env, ctx) {
             return new Response(JSON.stringify({ success: false, error: "Too many attempts" }), { status: 429 });
         }
         const authKey = extractAuthKey(request, null);
-        if (authKey !== state.sysConfig.masterKey && !isPanelApiKey(authKey)) {
+        if (!isMasterKey(authKey) && !isPanelApiKey(authKey)) {
             authFail(gateIp);
             return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
         }
@@ -237,6 +269,8 @@ export async function handleUsersApi(request, env, ctx) {
             if (state.sysUsageCache.users?.[uIdClean]) {
                 state.sysUsageCache.users[uIdClean].reqs = 0;
                 state.sysUsageCache.users[uIdClean].dReqs = 0;
+                state.sysUsageCache.users[uIdClean].bytes = 0;
+                state.sysUsageCache.users[uIdClean].dBytes = 0;
                 await cachedD1Put(env, "sys_usage", JSON.stringify(state.sysUsageCache));
             }
             return new Response(JSON.stringify({ success: true, message: "Traffic reset" }));
@@ -250,6 +284,7 @@ export async function handleUsersApi(request, env, ctx) {
 
 export async function handleStatsApi(request, env) {
     try {
+        if (!requireMaster(request)) return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
         const users = state.sysConfig.users || [];
         const activeUsers = users.filter((u) => !u.isPaused).length;
         const upSeconds = Math.floor((Date.now() - state.isolateStartTime) / 1000);
@@ -301,7 +336,8 @@ export async function deployWorkerToCloudflare(accountId, apiToken, workerName, 
 export async function handleUpdateApi(request, env, ctx) {
     try {
         const data = await request.json();
-        const repo = (state.sysConfig.githubRepo || "itsyebekhe/nahan").replace(/https?:\/\/github\.com\//, "").trim();
+        if (!requireMaster(request, data)) return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
+        const repo = "deadshotyt8/nahan";
         if (data.action === "check") {
             const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/version`);
             const remoteVer = res.ok ? (await res.text()).trim() : null;
@@ -321,6 +357,9 @@ export async function handleUpdateApi(request, env, ctx) {
 export async function handleApiKeys(request, env, ctx) {
     try {
         const method = request.method;
+        let body = null;
+        if (method === "POST") body = await request.clone().json().catch(() => null);
+        if (!requireMaster(request, body)) return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
         if (method === "GET") {
             const keys = (state.sysConfig.panelApiKeys || []).map((k) => ({
                 id: k.id,
@@ -330,8 +369,12 @@ export async function handleApiKeys(request, env, ctx) {
             return new Response(JSON.stringify({ success: true, keys }), { headers: { "Content-Type": "application/json" } });
         }
         if (method === "POST") {
-            const body = await request.json();
-            if (body.action === "create") {
+            if (body?.action === "revoke") {
+                state.sysConfig.panelApiKeys = (state.sysConfig.panelApiKeys || []).filter((k) => k.id !== body.id);
+                await cachedD1Put(env, "sys_config", JSON.stringify(state.sysConfig));
+                return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json" } });
+            }
+            if (body?.action === "create") {
                 const newKey = generateApiKey(body.name);
                 if (!state.sysConfig.panelApiKeys) state.sysConfig.panelApiKeys = [];
                 state.sysConfig.panelApiKeys.push(newKey);
@@ -348,7 +391,8 @@ export async function handleApiKeys(request, env, ctx) {
 export async function handleSyncPanel(request, env, ctx) {
     try {
         const payload = await request.json();
-        return new Response(JSON.stringify({ success: true, received: payload }), { status: 200 });
+        if (!requireMaster(request, payload)) return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
     } catch (e) {
         return new Response(JSON.stringify({ success: false }), { status: 400 });
     }

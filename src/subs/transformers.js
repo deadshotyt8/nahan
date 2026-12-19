@@ -7,7 +7,7 @@ import { registerConfigEntry, generateConfigUuid } from "../crypto.js";
 import { preloadIpFlags, getGeoInfo } from "./geo.js";
 
 export function getAllProfiles(targetSub = null) {
-    let list = [{ id: state.activeDeviceId, name: "Default" }];
+    let list = (!state.sysConfig.users?.length && state.sysConfig.deviceId && state.activeDeviceId) ? [{ id: state.activeDeviceId, name: "Default" }] : [];
     if (state.sysConfig.users && state.sysConfig.users.length > 0) {
         const now = Date.now();
         state.sysConfig.users.forEach((u) => {
@@ -47,7 +47,7 @@ export function getAllProfiles(targetSub = null) {
         });
     }
     if (targetSub) {
-        const filtered = list.filter((p) => p.name.toLowerCase() === targetSub.toLowerCase() || p.id === targetSub);
+        const filtered = list.filter((p) => p.id.toLowerCase() === targetSub.toLowerCase() || p.id.replace(/-/g, "").toLowerCase() === targetSub.replace(/-/g, "").toLowerCase());
         if (filtered.length > 0) return filtered;
     }
     return list;
@@ -62,7 +62,7 @@ export function getSubscriptionStats(targetSub = null) {
     const hasMultiUser = state.sysConfig.users && state.sysConfig.users.length > 0;
     if (hasMultiUser && targetSub) {
         const user = state.sysConfig.users.find(
-            (u) => u.name.toLowerCase() === targetSub.toLowerCase() || u.id === targetSub,
+            (u) => u.id.toLowerCase() === targetSub.toLowerCase() || u.id.replace(/-/g, "").toLowerCase() === targetSub.replace(/-/g, "").toLowerCase(),
         );
         if (user) {
             name = user.name;

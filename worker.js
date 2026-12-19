@@ -40,69 +40,21 @@ import { getPortalHtml } from "./src/portalHtml.js";
 import { getSubscriptionHtml } from "./src/subscriptionHtml.js";
 
 function resolveSubscriptionTarget(reqPath, routeBase, url, sysConfig) {
-    let targetSub = url.searchParams.get("sub") || url.searchParams.get("user") || url.searchParams.get("token") || url.searchParams.get("id");
-    const reservedNames = ["sync", "sub", "subscription", "dash", "api", "tg", "deploy", "docs", "wiki", "help", "index", "dashboard"];
-
-    if (targetSub && reservedNames.includes(targetSub.toLowerCase().trim())) {
-        targetSub = null;
-    }
-
+    let targetSub = url.searchParams.get("sub") || url.searchParams.get("token") || url.searchParams.get("id");
     const cleanPath = reqPath.endsWith(".html") ? reqPath.slice(0, -5) : reqPath;
-
-    const isSubPath =
-        reqPath === routeBase ||
-        cleanPath === "/sub" ||
-        cleanPath === "/subscription" ||
-        cleanPath === `${routeBase}/sub` ||
-        cleanPath.startsWith("/sub/") ||
-        cleanPath.startsWith("/subscription/") ||
-        cleanPath.startsWith(`${routeBase}/sub/`);
-
-    if (!targetSub) {
-        if (cleanPath.startsWith(`${routeBase}/sub/`)) {
-            targetSub = decodeURIComponent(cleanPath.slice(`${routeBase}/sub/`.length));
-        } else if (cleanPath.startsWith("/sub/")) {
-            targetSub = decodeURIComponent(cleanPath.slice(5));
-        } else if (cleanPath.startsWith("/subscription/")) {
-            targetSub = decodeURIComponent(cleanPath.slice(14));
-        } else if (cleanPath.startsWith(`${routeBase}/`)) {
-            const remainder = decodeURIComponent(cleanPath.slice(routeBase.length + 1));
-            if (!remainder.startsWith("dash") && !remainder.startsWith("api") && !remainder.startsWith("tg")) {
-                targetSub = remainder;
-            }
-        } else if (cleanPath.length > 1 && cleanPath !== "/" && !cleanPath.includes(".")) {
-            const remainder = decodeURIComponent(cleanPath.slice(1));
-            if (Array.isArray(sysConfig.users)) {
-                const match = sysConfig.users.find(
-                    (u) =>
-                        u.name.toLowerCase() === remainder.toLowerCase() ||
-                        u.id.toLowerCase() === remainder.toLowerCase() ||
-                        u.id.replace(/-/g, "").toLowerCase() === remainder.replace(/-/g, "").toLowerCase(),
-                );
-                if (match) targetSub = match.name;
-            }
-        }
+    if (!targetSub && cleanPath.startsWith(`${routeBase}/sub/`)) {
+        targetSub = decodeURIComponent(cleanPath.slice(`${routeBase}/sub/`.length));
     }
-
-    if (targetSub && reservedNames.includes(targetSub.toLowerCase().trim())) {
-        targetSub = null;
-    }
-
-    return { isSubRoute: isSubPath || Boolean(targetSub), targetSub };
+    const isSubPath = reqPath === routeBase || cleanPath.startsWith(`${routeBase}/sub/`);
+    return { isSubRoute: isSubPath, targetSub };
 }
 
+function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
 
 async function renderSubscriberPortal(request, url, targetUser, clientHost, env) {
-    let html = "";
-    if (env.SUBSCRIPTION_URL) {
-        try {
-            const resp = await fetchT(env.SUBSCRIPTION_URL, {}, 4000);
-            if (resp.ok) html = await resp.text();
-        } catch (e) {}
-    }
-    if (!html) {
-        html = getSubscriptionHtml();
-    }
+    let html = getSubscriptionHtml();
     if (!html && env.ASSETS) {
         try {
             const assetResp = await env.ASSETS.fetch(new Request(new URL("/subscription.html", url)));
@@ -206,15 +158,13 @@ async function renderSubscriberPortal(request, url, targetUser, clientHost, env)
     const proto = url.protocol || "https:";
     const syncBase = `${proto}//${clientHost}/${encodeURI(state.sysConfig.apiRoute)}`;
     const hasUsers = Array.isArray(state.sysConfig.users) && state.sysConfig.users.length > 0;
-    const syncNormal = (targetUser.name === "Default" && !hasUsers)
-        ? syncBase
-        : `${syncBase}?sub=${encodeURIComponent(targetUser.name || targetUser.id)}`;
+    const syncNormal = `${syncBase}?sub=${encodeURIComponent(targetUser.id)}`;
     const syncNormalBase64 = safeBtoa(syncNormal);
     const syncRaw = `${syncNormal}${syncNormal.includes("?") ? "&" : "?"}flag=raw`;
 
     const rendered = html
-        .replace(/__USER_NAME__/g, userName)
-        .replace(/__USER_ID__/g, userId)
+        .replace(/__USER_NAME__/g, escapeHtml(userName))
+        .replace(/__USER_ID__/g, escapeHtml(userId))
         .replace(/__EXPIRY_DATE__/g, expiryDateStr)
         .replace(/__STATUS_CODE__/g, statusCode)
         .replace(/__TOTAL_GB__/g, totalGbStr)
@@ -225,8 +175,8 @@ async function renderSubscriberPortal(request, url, targetUser, clientHost, env)
         .replace(/__LIMIT_DAILY_GB__/g, limitDailyGbStr)
         .replace(/__DAILY_PROGRESS__/g, dailyProgressHtml)
         .replace(/__SYNC_NORMAL_BASE64__/g, syncNormalBase64)
-        .replace(/__SYNC_NORMAL__/g, syncNormal)
-        .replace(/__SYNC_RAW__/g, syncRaw);
+        .replace(/__SYNC_NORMAL__/g, escapeHtml(syncNormal))
+        .replace(/__SYNC_RAW__/g, escapeHtml(syncRaw));
 
     return new Response(rendered, {
         headers: {
@@ -286,7 +236,7 @@ export default {
                     );
                 }
             }
-            state.activeDeviceId = state.sysConfig.deviceId || generateHardwareId(state.sysConfig.apiRoute);
+            state.activeDeviceId = state.sysConfig.deviceId || "";
 
             const url = new URL(request.url);
             const upgradeHeader = request.headers.get("Upgrade");
@@ -305,19 +255,12 @@ export default {
                 reqPath === `${routeBase}/tg` ||
                 reqPath === `${routeBase}/tg/sync_panel` ||
                 reqPath === `${routeBase}/api/logs` ||
-                reqPath.endsWith("/api/sync") ||
-                reqPath.endsWith("/api/users") ||
-                reqPath.endsWith("/api/stats") ||
-                reqPath.endsWith("/api/update") ||
-                reqPath.endsWith("/api/keys");
+                reqPath === `${routeBase}/api/users` ||
+                reqPath === `${routeBase}/api/stats` ||
+                reqPath === `${routeBase}/api/update` ||
+                reqPath === `${routeBase}/api/keys`;
 
-            const isPortalRoute =
-                reqPath === "/" ||
-                reqPath === "/index.html" ||
-                reqPath === "/deploy" ||
-                reqPath === "/docs" ||
-                reqPath === "/wiki" ||
-                reqPath === "/help";
+            const isPortalRoute = false;
 
             if (isPortalRoute && !isTelemetryStream) {
                 if (env.ASSETS) {
@@ -346,13 +289,7 @@ export default {
             if (!isTelemetryStream) {
                 if (reqPath === `${routeBase}/dash`) {
                     let html = "";
-                    if (env.DASHBOARD_URL) {
-                        try {
-                            const resp = await fetchT(env.DASHBOARD_URL, {}, 4000);
-                            if (resp.ok) html = await resp.text();
-                        } catch (e) {}
-                    }
-                    if (!html && env.ASSETS) {
+                    if (env.ASSETS) {
                         try {
                             const assetResp = await env.ASSETS.fetch(new Request(new URL("/dashboard.html", url)));
                             if (assetResp.status < 400) html = await assetResp.text();
@@ -360,7 +297,7 @@ export default {
                     }
                     if (!html) {
                         try {
-                            const fallbackUrl = "https://raw.githubusercontent.com/itsyebekhe/nahan/main/dashboard.html";
+                            const fallbackUrl = "https://raw.githubusercontent.com/deadshotyt8/nahan/main/dashboard.html";
                             const resp = await fetchT(fallbackUrl, {}, 5000);
                             if (resp.ok) html = await resp.text();
                         } catch (e) {}
@@ -373,27 +310,24 @@ export default {
                     return new Response("Failed to load dashboard", { status: 502 });
                 }
                 if (reqPath === `${routeBase}/api/auth`) return await handleAuth(request, url.hostname, ctx, env);
-                if (reqPath === `${routeBase}/api/sync` || reqPath.endsWith("/api/sync")) {
+                if (reqPath === `${routeBase}/api/sync`) {
                     if (request.method === "OPTIONS") {
                         return new Response(null, {
                             status: 204,
                             headers: {
-                                "Access-Control-Allow-Origin": "*",
                                 "Access-Control-Allow-Methods": "POST, OPTIONS",
                                 "Access-Control-Allow-Headers": "Content-Type, Authorization",
                             },
                         });
                     }
                     if (request.method !== "POST") return new Response("405", { status: 405 });
-                    const syncRes = await handleConfigSync(request, env, ctx);
-                    syncRes.headers.set("Access-Control-Allow-Origin", "*");
-                    return syncRes;
+                    return await handleConfigSync(request, env, ctx);
                 }
                 if (reqPath === `${routeBase}/api/logs`) return await handleLogs(request, env, isAuthorized);
-                if (reqPath.endsWith("/api/users")) return await handleUsersApi(request, env, ctx);
-                if (reqPath.endsWith("/api/stats")) return await handleStatsApi(request, env);
-                if (reqPath.endsWith("/api/update")) return await handleUpdateApi(request, env, ctx);
-                if (reqPath.endsWith("/api/keys")) return await handleApiKeys(request, env, ctx);
+                if (reqPath === `${routeBase}/api/users`) return await handleUsersApi(request, env, ctx);
+                if (reqPath === `${routeBase}/api/stats`) return await handleStatsApi(request, env);
+                if (reqPath === `${routeBase}/api/update`) return await handleUpdateApi(request, env, ctx);
+                if (reqPath === `${routeBase}/api/keys`) return await handleApiKeys(request, env, ctx);
                 if (reqPath === `${routeBase}/tg/sync_panel`) return await handleSyncPanel(request, env, ctx);
                 if (reqPath === `${routeBase}/tg`) return await handleTelegramWebhook(request, env, url.hostname, ctx);
 
@@ -409,17 +343,12 @@ export default {
                             const cleanSub = targetSub.trim();
                             targetUser = state.sysConfig.users.find(
                                 (u) =>
-                                    u.name.toLowerCase() === cleanSub.toLowerCase() ||
                                     u.id.toLowerCase() === cleanSub.toLowerCase() ||
                                     u.id.replace(/-/g, "").toLowerCase() === cleanSub.replace(/-/g, "").toLowerCase(),
                             );
                             if (targetUser) isValidUser = true;
                         }
-                        if (!targetUser && state.sysConfig.users.length > 0) {
-                            targetUser = state.sysConfig.users[0];
-                            isValidUser = true;
-                        }
-                    } else {
+                    } else if (state.sysConfig.deviceId && state.activeDeviceId && targetSub && targetSub.replace(/-/g, "").toLowerCase() === state.activeDeviceId.replace(/-/g, "").toLowerCase()) {
                         isValidUser = true;
                         targetUser = { id: state.activeDeviceId, name: "Default" };
                     }
@@ -447,22 +376,20 @@ export default {
                         (secFetchDest === "document" || acceptHeader.includes("text/html") || ua.includes("mozilla") || ua.includes("chrome") || ua.includes("safari"));
 
                     if (isRealBrowser || flag === "html" || url.searchParams.get("view") === "html") {
-                        if (isValidUser || (hasMultiUser && !targetUser)) {
-                            const effectiveUser = targetUser || state.sysConfig.users[0];
-                            return await renderSubscriberPortal(request, url, effectiveUser, clientHost, env);
+                        if (isValidUser && targetUser) {
+                            return await renderSubscriberPortal(request, url, targetUser, clientHost, env);
                         }
                         return serveMaintenancePage(request, url);
                     }
 
-                    if (hasMultiUser && !isValidUser) {
+                    if (!isValidUser || !targetUser) {
                         return new Response("Forbidden", { status: 403 });
                     }
 
                     const allowInsecure = url.searchParams.get("insecure") === "true";
                     const resHeaders = new Headers();
                     resHeaders.set("Cache-Control", "no-store");
-                    resHeaders.set("Access-Control-Allow-Origin", "*");
-
+                    
                     if (flag === "json" || flag === "info") {
                         const userName = targetUser?.name || "Default";
                         const userId = targetUser?.id || state.activeDeviceId || "00000000-0000-0000-0000-000000000000";
@@ -476,9 +403,7 @@ export default {
                         const proto = url.protocol || "https:";
                         const syncBase = `${proto}//${clientHost}/${encodeURI(state.sysConfig.apiRoute)}`;
                         const hasUsers = Array.isArray(state.sysConfig.users) && state.sysConfig.users.length > 0;
-                        const syncNormal = (targetUser?.name === "Default" && !hasUsers)
-                            ? syncBase
-                            : `${syncBase}?sub=${encodeURIComponent(targetUser?.name || targetUser?.id || "")}`;
+                        const syncNormal = `${syncBase}?sub=${encodeURIComponent(targetUser?.id || "")}`;
                         const syncRaw = `${syncNormal}${syncNormal.includes("?") ? "&" : "?"}flag=raw`;
 
                         let expiryDateStr = "Unlimited";
@@ -499,7 +424,7 @@ export default {
                             syncNormal,
                             syncRaw,
                             syncNormalBase64: safeBtoa(syncNormal)
-                        }), { headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*" } });
+                        }), { headers: { "Content-Type": "application/json; charset=utf-8" } });
                     }
 
                     let isClashYaml = flag === "clash" || flag === "yaml" || flag === "meta";
@@ -513,7 +438,7 @@ export default {
                         else if (ua.includes("sing-box") || ua.includes("singbox") || ua.includes("hiddify")) isSingboxJson = true;
                     }
 
-                    const subParam = targetUser?.name || targetSub;
+                    const subParam = targetUser?.id || targetSub;
 
                     if (isClashYaml) {
                         resHeaders.set("Content-Type", "text/yaml; charset=utf-8");

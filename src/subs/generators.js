@@ -67,7 +67,7 @@ let singboxTemplate = DEFAULT_SINGBOX_TEMPLATE;
 let VTemplate = DEFAULT_V_TEMPLATE;
 
 export async function fetchTemplates() {
-    const repo = state.sysConfig.githubRepo || "itsyebekhe/nahan";
+    const repo = "deadshotyt8/nahan";
     if (!clashTemplate) {
         try {
             const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/clash.yml`);

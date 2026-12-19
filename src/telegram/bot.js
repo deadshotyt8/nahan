@@ -151,6 +151,9 @@ export async function sendTelegramMessage(request, type, hostName) {
 
 export async function handleTelegramWebhook(request, env, hostName, ctx) {
     try {
+        const expectedSecret = state.sysConfig.tgWebhookSecret || "";
+        const providedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+        if (!expectedSecret || providedSecret !== expectedSecret) return new Response("Forbidden", { status: 403 });
         const update = await request.json();
         const tgApi = `https://api.telegram.org/bot${state.sysConfig.tgToken}`;
         const langCode = state.sysConfig.tgBotLang || "fa";
@@ -216,7 +219,7 @@ export async function handleTelegramWebhook(request, env, hostName, ctx) {
             if (u.isPaused) statusStr = "🔴 " + t("status_disabled");
             else if (isExpired) statusStr = "⏰ " + t("status_expired");
 
-            const subUrl = `https://${hostName}/${state.sysConfig.apiRoute}?sub=${encodeURIComponent(u.name)}`;
+            const subUrl = `https://${hostName}/${state.sysConfig.apiRoute}?sub=${encodeURIComponent(u.id)}`;
             const text = `👤 <b>${u.name}</b>\n\n🆔 <code>${u.id}</code>\n📊 <b>${t("sub_usage")}:</b> ${totalGb} / ${limitGb} GB\n📅 <b>${t("sub_expiry")}:</b> ${u.expiryMs ? new Date(u.expiryMs).toLocaleDateString() : t("lbl_none")}\n🔋 <b>${t("sub_status")}:</b> ${statusStr}\n🔗 <b>${t("lbl_subscription")}:</b>\n<code>${subUrl}</code>`;
 
             const kb = {
@@ -305,6 +308,8 @@ export async function handleTelegramWebhook(request, env, hostName, ctx) {
                     if (state.sysUsageCache.users?.[uId]) {
                         state.sysUsageCache.users[uId].reqs = 0;
                         state.sysUsageCache.users[uId].dReqs = 0;
+                        state.sysUsageCache.users[uId].bytes = 0;
+                        state.sysUsageCache.users[uId].dBytes = 0;
                         await cachedD1Put(env, "sys_usage", JSON.stringify(state.sysUsageCache));
                     }
                     const detail = getSubDetail(uuid);
@@ -397,17 +402,7 @@ export async function handleTelegramWebhook(request, env, hostName, ctx) {
                 const menu = getMainMenu();
                 await sendOrEdit(chatId, menu.text, menu.kb);
             } else if (chatId) {
-                // Non-admin sending user id lookup
-                const lookupId = text.replace(/^https?:\/\//, "").replace(/\/.*$/, "").trim();
-                const matchedUser = (state.sysConfig.users || []).find(
-                    (u) => u.id === lookupId || u.name.toLowerCase() === lookupId.toLowerCase(),
-                );
-                if (matchedUser) {
-                    const detail = getSubDetail(matchedUser.id);
-                    await sendOrEdit(chatId, detail.text, detail.kb);
-                } else {
-                    await sendOrEdit(chatId, langCode === "fa" ? "کاربری با این شناسه یافت نشد." : "No user found with this ID.");
-                }
+                await sendOrEdit(chatId, t("access_denied"));
             }
         }
         return new Response("OK", { status: 200 });

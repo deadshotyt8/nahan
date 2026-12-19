@@ -121,7 +121,10 @@ export function generateHardwareId(seed) {
 
 export function generateApiKey(name) {
     const id = crypto.randomUUID();
-    const key = `nahan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const random = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    const key = `nahan_${random}`;
     return {
         id,
         name: name || "Unnamed Key",
