@@ -1,4 +1,4 @@
-name = "silent-river-4826"
+name = "amber-lake-6193"
 main = "worker.js"
 compatibility_date = "2024-03-01"
 compatibility_flags = ["nodejs_compat"]
