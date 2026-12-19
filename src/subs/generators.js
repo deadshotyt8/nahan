@@ -14,6 +14,7 @@ import {
     buildTlsMaskParam,
     getSegStreamExtra,
 } from "./transformers.js";
+import { CLASH_TEMPLATE } from "../clashTemplate.js";
 
 const DEFAULT_SINGBOX_TEMPLATE = {
   log: { level: "info", timestamp: true },
@@ -62,28 +63,13 @@ const DEFAULT_V_TEMPLATE = {
   }
 };
 
-let clashTemplate = null;
+let clashTemplate = CLASH_TEMPLATE;
 let singboxTemplate = DEFAULT_SINGBOX_TEMPLATE;
 let VTemplate = DEFAULT_V_TEMPLATE;
 
 export async function fetchTemplates() {
-    const repo = "deadshotyt8/nahan";
-    if (!clashTemplate) {
-        try {
-            const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/clash.yml`);
-            if (res.ok) clashTemplate = await res.text();
-        } catch (e) {}
-    }
-    try {
-        const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/singbox.json`);
-        if (res.ok) singboxTemplate = await res.json();
-    } catch (e) {}
-    try {
-        const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/v.json`);
-        if (res.ok) VTemplate = await res.json();
-    } catch (e) {}
+    // Templates are embedded in the Worker; no runtime GitHub fetch.
 }
-
 export function getCustomRouting() {
     const cr = state.sysConfig.customRouting || "";
     const lines = cr.split("\n").map((l) => l.trim()).filter(Boolean);

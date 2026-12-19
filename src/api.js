@@ -337,23 +337,11 @@ export async function handleUpdateApi(request, env, ctx) {
     try {
         const data = await request.json();
         if (!requireMaster(request, data)) return new Response(JSON.stringify({ success: false, error: "Unauthorized" }), { status: 401 });
-        const repo = "deadshotyt8/nahan";
-        if (data.action === "check") {
-            const res = await fetchT(`https://raw.githubusercontent.com/${repo}/main/version`);
-            const remoteVer = res.ok ? (await res.text()).trim() : null;
-            return new Response(JSON.stringify({
-                success: true,
-                currentVersion: CURRENT_VERSION,
-                remoteVersion: remoteVer,
-                hasUpdate: remoteVer ? cmpVersions(CURRENT_VERSION, remoteVer) < 0 : false,
-            }), { headers: { "Content-Type": "application/json" } });
-        }
-        return new Response(JSON.stringify({ success: false, error: "Action not supported" }), { status: 400 });
+        return new Response(JSON.stringify({ success: true, currentVersion: CURRENT_VERSION, remoteVersion: null, hasUpdate: false, updateAvailable: false, canDeploy: false }), { headers: { "Content-Type": "application/json" } });
     } catch (e) {
         return new Response(JSON.stringify({ success: false, error: e.message }), { status: 500 });
     }
 }
-
 export async function handleApiKeys(request, env, ctx) {
     try {
         const method = request.method;

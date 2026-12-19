@@ -38,6 +38,8 @@ import {
 } from "./src/subs/generators.js";
 import { getPortalHtml } from "./src/portalHtml.js";
 import { getSubscriptionHtml } from "./src/subscriptionHtml.js";
+import { getDashboardHtml } from "./src/dashboardHtml.js";
+import { TAILWIND_JS } from "./src/tailwindJs.js";
 
 function resolveSubscriptionTarget(reqPath, routeBase, url, sysConfig) {
     let targetSub = url.searchParams.get("sub") || url.searchParams.get("token") || url.searchParams.get("id");
@@ -248,6 +250,7 @@ export default {
             const routeBase = `/${encodeURI(state.sysConfig.apiRoute)}`;
             const { isSubRoute, targetSub } = resolveSubscriptionTarget(reqPath, routeBase, url, state.sysConfig);
             const isAuthorizedRoute =
+                reqPath === "/__assets/tailwindcss.js" ||
                 isSubRoute ||
                 reqPath === `${routeBase}/dash` ||
                 reqPath === `${routeBase}/api/auth` ||
@@ -287,27 +290,14 @@ export default {
             }
 
             if (!isTelemetryStream) {
+                if (reqPath === "/__assets/tailwindcss.js") {
+                    return new Response(TAILWIND_JS, { headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=31536000, immutable" } });
+                }
                 if (reqPath === `${routeBase}/dash`) {
-                    let html = "";
-                    if (env.ASSETS) {
-                        try {
-                            const assetResp = await env.ASSETS.fetch(new Request(new URL("/dashboard.html", url)));
-                            if (assetResp.status < 400) html = await assetResp.text();
-                        } catch (e) {}
-                    }
-                    if (!html) {
-                        try {
-                            const fallbackUrl = "https://raw.githubusercontent.com/deadshotyt8/nahan/main/dashboard.html";
-                            const resp = await fetchT(fallbackUrl, {}, 5000);
-                            if (resp.ok) html = await resp.text();
-                        } catch (e) {}
-                    }
-                    if (html) {
-                        html = html.replace(/__CURRENT_VERSION__/g, CURRENT_VERSION);
-                        html = html.replace("__HAS_DB_WARNING__", env.IOT_DB !== undefined ? "" : '<div class="mb-5 p-4 rounded-2xl flex items-start gap-3" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);"><span style="color:#f87171;">⚠️</span><span class="text-sm" style="color:#fca5a5;">Database not connected. Settings won\'t be saved.</span></div>');
-                        return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8" } });
-                    }
-                    return new Response("Failed to load dashboard", { status: 502 });
+                    let html = getDashboardHtml();
+                    html = html.replace(/__CURRENT_VERSION__/g, CURRENT_VERSION);
+                    html = html.replace("__HAS_DB_WARNING__", env.IOT_DB !== undefined ? "" : '<div class="mb-5 p-4 rounded-2xl flex items-start gap-3" style="background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);"><span style="color:#f87171;">⚠️</span><span class="text-sm" style="color:#fca5a5;">Database not connected. Settings won\'t be saved.</span></div>');
+                    return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-store" } });
                 }
                 if (reqPath === `${routeBase}/api/auth`) return await handleAuth(request, url.hostname, ctx, env);
                 if (reqPath === `${routeBase}/api/sync`) {

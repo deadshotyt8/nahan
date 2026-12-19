@@ -1,4 +1,4 @@
-name = "amber-lake-6193"
+name = "velvet-orbit-2841"
 main = "worker.js"
 compatibility_date = "2024-03-01"
 compatibility_flags = ["nodejs_compat"]
