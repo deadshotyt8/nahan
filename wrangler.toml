@@ -6,7 +6,7 @@ compatibility_flags = ["nodejs_compat"]
 # D1 Database binding for persistent configuration, users, usage tracking, and relay health
 [[d1_databases]]
 binding = "IOT_DB"
-database_name = "nahan-db"
+database_name = "velvet-orbit-db"
 database_id = "YOUR_D1_DATABASE_ID_HERE"
 
 # Optional environment variables
