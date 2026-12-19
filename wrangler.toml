@@ -1,4 +1,4 @@
-name = "quiet-meadow-7314"
+name = "silent-river-4826"
 main = "worker.js"
 compatibility_date = "2024-03-01"
 compatibility_flags = ["nodejs_compat"]
